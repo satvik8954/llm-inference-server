@@ -9,7 +9,11 @@ class Settings(BaseSettings):
     # "backpressure": additionally hold batches back while every worker is
     # busy or already has a batch waiting, so batches form at worker-free time.
     dispatch_mode: str = "eager"
-    active_workers_key: str = "workers:active"
+    # Sorted set of worker id -> time (ms) until which it counts as alive.
+    # Workers renew it on a heartbeat, so a killed worker (and the batch in its
+    # in-flight list) stops counting against capacity once its entry lapses.
+    alive_workers_key: str = "workers:alive_until"
+    worker_alive_ttl_ms: int = 5_000
     # Each worker atomically moves the batch it is processing from
     # worker_batch_queue into its own in-flight list (BLMOVE), so a batch is
     # always counted in exactly one place and never "disappears" between pop

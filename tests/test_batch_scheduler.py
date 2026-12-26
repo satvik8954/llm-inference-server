@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fakeredis.aioredis import FakeRedis
 
@@ -28,7 +30,7 @@ async def test_backpressure_holds_batch_while_worker_busy(monkeypatch) -> None:
     scheduler = BatchScheduler(queue)
     monkeypatch.setattr("server.config.settings.max_batch_size", 2)
     monkeypatch.setattr("server.config.settings.dispatch_mode", "backpressure")
-    await redis.sadd("workers:active", "w1")
+    await queue.mark_alive("w1")
     await redis.lpush("worker:inflight:w1", "batch-in-progress")
 
     await queue.enqueue("one", InferRequest(prompt="one"))
@@ -48,7 +50,7 @@ async def test_backpressure_holds_batch_while_one_already_queued(monkeypatch) ->
     scheduler = BatchScheduler(queue)
     monkeypatch.setattr("server.config.settings.max_batch_size", 1)
     monkeypatch.setattr("server.config.settings.dispatch_mode", "backpressure")
-    await redis.sadd("workers:active", "w1")
+    await queue.mark_alive("w1")
 
     await queue.enqueue("one", InferRequest(prompt="one"))
     await queue.enqueue("two", InferRequest(prompt="two"))
@@ -70,7 +72,7 @@ async def test_backpressure_sees_batch_while_worker_takes_it(monkeypatch) -> Non
     scheduler = BatchScheduler(queue)
     monkeypatch.setattr("server.config.settings.max_batch_size", 1)
     monkeypatch.setattr("server.config.settings.dispatch_mode", "backpressure")
-    await redis.sadd("workers:active", "w1")
+    await queue.mark_alive("w1")
 
     await queue.enqueue("one", InferRequest(prompt="one"))
     await queue.enqueue("two", InferRequest(prompt="two"))
@@ -86,13 +88,28 @@ async def test_backpressure_sees_batch_while_worker_takes_it(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
+async def test_killed_worker_stops_blocking_dispatch(monkeypatch) -> None:
+    redis = FakeRedis(decode_responses=True)
+    queue = QueueManager(redis)
+    monkeypatch.setattr("server.config.settings.worker_alive_ttl_ms", 100)
+
+    # A killed worker leaves its batch in-flight and stops sending heartbeats.
+    await queue.mark_alive("w1")
+    await redis.lpush("worker:inflight:w1", "batch-in-progress")
+    assert not await queue.worker_capacity_free()
+
+    await asyncio.sleep(0.15)
+    assert await queue.worker_capacity_free()
+
+
+@pytest.mark.asyncio
 async def test_eager_ignores_busy_worker(monkeypatch) -> None:
     redis = FakeRedis(decode_responses=True)
     queue = QueueManager(redis)
     scheduler = BatchScheduler(queue)
     monkeypatch.setattr("server.config.settings.max_batch_size", 1)
     monkeypatch.setattr("server.config.settings.dispatch_mode", "eager")
-    await redis.sadd("workers:active", "w1")
+    await queue.mark_alive("w1")
     await redis.lpush("worker:inflight:w1", "batch-in-progress")
 
     await queue.enqueue("one", InferRequest(prompt="one"))

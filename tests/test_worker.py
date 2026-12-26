@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -56,3 +57,26 @@ async def test_worker_requeues_batch_left_inflight_by_previous_run() -> None:
     # Requeued at the consuming (right) end, so it runs before newer batches.
     next_batch = json.loads(await redis.rpop("worker:batches"))
     assert next_batch["batch_id"] == "stale-batch"
+
+
+@pytest.mark.asyncio
+async def test_worker_stays_alive_during_batch_longer_than_ttl(monkeypatch) -> None:
+    class SlowModel:
+        async def generate_batch(self, requests):
+            await asyncio.sleep(0.6)
+            return []
+
+    monkeypatch.setattr("server.config.settings.worker_alive_ttl_ms", 200)
+    redis = FakeRedis(decode_responses=True)
+    queue = QueueManager(redis)
+    await queue.enqueue("one", InferRequest(prompt="one"))
+    await queue.dispatch_batch(await queue.claim_batch(1))
+
+    running = asyncio.create_task(ModelWorker(redis, "w1", model=SlowModel()).run_forever())
+    await asyncio.sleep(0.45)  # past the TTL, batch still running
+    assert await redis.llen("worker:inflight:w1") == 1
+    assert not await queue.worker_capacity_free()
+
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+    assert await redis.zcard("workers:alive_until") == 0

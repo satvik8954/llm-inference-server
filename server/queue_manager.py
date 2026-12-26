@@ -45,7 +45,9 @@ class QueueManager:
 
     async def worker_capacity_free(self) -> bool:
         """True if some worker is idle with nothing already queued for it."""
-        active = await self.redis.smembers(settings.active_workers_key)
+        active = await self.redis.zrangebyscore(
+            settings.alive_workers_key, self.now_ms(), "+inf"
+        )
         # MULTI/EXEC (redis-py pipelines are transactional by default) reads
         # the batch queue and every in-flight list at one instant. A worker's
         # BLMOVE moves a batch between those lists atomically, so the batch
@@ -57,6 +59,15 @@ class QueueManager:
         queued, *inflight = await pipe.execute()
         busy = sum(1 for length in inflight if int(length) > 0)
         return int(queued) + busy < max(1, len(active))
+
+    async def mark_alive(self, worker_id: str) -> None:
+        await self.redis.zadd(
+            settings.alive_workers_key,
+            {worker_id: self.now_ms() + settings.worker_alive_ttl_ms},
+        )
+
+    async def mark_stopped(self, worker_id: str) -> None:
+        await self.redis.zrem(settings.alive_workers_key, worker_id)
 
     @staticmethod
     def inflight_key(worker_id: str) -> str:

@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from typing import Any
 
@@ -47,11 +48,6 @@ class RealModel:
         self.model.eval()
 
     async def generate_batch(self, requests: list[QueuedRequest]) -> list[dict[str, Any]]:
-        # NOTE: this is a synchronous, blocking GPU call inside an async
-        # method. Fine for one worker process reading off the Redis batch
-        # queue; a production version would run this in an executor
-        # (loop.run_in_executor) so it doesn't block other async work in
-        # the same process while the GPU churns.
         results: list[dict[str, Any]] = [None] * len(requests)  # type: ignore
         to_generate: list[tuple[int, QueuedRequest]] = []
 
@@ -73,7 +69,9 @@ class RealModel:
         if to_generate:
             indices = [i for i, _ in to_generate]
             reqs = [r for _, r in to_generate]
-            generated = self._generate_real_batch(reqs)
+            # Runs in a thread so the worker's heartbeat keeps going while
+            # the GPU call blocks.
+            generated = await asyncio.to_thread(self._generate_real_batch, reqs)
             for i, req, text in zip(indices, reqs, generated):
                 self.cache.put(self._cache_key(req), {"response": text})
                 results[i] = {
@@ -107,9 +105,14 @@ class RealModel:
             )
 
         input_len = inputs["input_ids"].shape[1]
+        # The batch generates up to its largest max_tokens, so cut each row back
+        # to its own limit before it is returned or cached.
         return [
-            self.tokenizer.decode(output[i][input_len:], skip_special_tokens=True)
-            for i in range(len(reqs))
+            self.tokenizer.decode(
+                output[i][input_len:input_len + req.max_tokens],
+                skip_special_tokens=True,
+            )
+            for i, req in enumerate(reqs)
         ]
 
     @staticmethod

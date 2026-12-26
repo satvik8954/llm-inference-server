@@ -7,6 +7,7 @@ import time
 
 from prometheus_client import start_http_server
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from server.config import settings
 from server.metrics import (
@@ -90,13 +91,24 @@ class ModelWorker:
     async def run_forever(self) -> None:
         inflight_key = QueueManager.inflight_key(self.worker_id)
         await self.requeue_leftover_inflight(inflight_key)
-        await self.redis.sadd(settings.active_workers_key, self.worker_id)
+        await self.queue.mark_alive(self.worker_id)
+        heartbeat = asyncio.create_task(self._heartbeat())
         logger.info("worker started worker_id=%s", self.worker_id)
         try:
             while True:
                 await self.run_once(inflight_key)
         finally:
-            await self.redis.srem(settings.active_workers_key, self.worker_id)
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+            await self.queue.mark_stopped(self.worker_id)
+
+    async def _heartbeat(self) -> None:
+        while True:
+            await asyncio.sleep(settings.worker_alive_ttl_ms / 3000)
+            try:
+                await self.queue.mark_alive(self.worker_id)
+            except RedisError:
+                logger.warning("heartbeat failed worker_id=%s", self.worker_id, exc_info=True)
 
     async def run_once(self, inflight_key: str, timeout_s: int = 1) -> bool:
         """Take one batch (waiting up to timeout_s) and process it."""
