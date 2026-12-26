@@ -1,4 +1,4 @@
-# LLM Inference Server
+# LLM Serving Layer
 
 A small serving layer that lets many clients share one language model on one GPU. Requests go through a Redis priority queue, a scheduler groups them into batches, and a worker runs each batch through TinyLlama-1.1B with Hugging Face Transformers.
 
