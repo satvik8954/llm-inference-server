@@ -1,6 +1,6 @@
 # LLM Serving Layer
 
-A small serving layer that lets many clients share one language model on one GPU. Requests go through a Redis priority queue, a scheduler groups them into batches, and a worker runs each batch through TinyLlama-1.1B with Hugging Face Transformers.
+A small serving layer for LLM inference. It lets many clients share one language model on one GPU. Requests go through a Redis priority queue, a scheduler groups them into batches, and a worker runs each batch through TinyLlama-1.1B with Hugging Face Transformers.
 
 The project looks at one question: how do scheduling and batching choices affect throughput and latency when many clients share a model?
 
