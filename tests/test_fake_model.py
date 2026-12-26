@@ -1,12 +1,15 @@
 import pytest
 
 from server.schemas import QueuedRequest
+from tests.fakes import FakeModelDouble
 from worker.kv_cache import KVCacheManager
-from worker.model_loader import FakeModel
 
 
 @pytest.mark.asyncio
-async def test_fake_model_is_deterministic_and_reports_cache_hits() -> None:
+async def test_fake_model_double_is_deterministic_and_reports_cache_hits() -> None:
+    """Tests the queue/cache/batch plumbing contract - not real generation.
+    Real generation correctness is covered by test_model_loader.py (slow,
+    requires GPU/model download, skipped by default)."""
     request = QueuedRequest(
         request_id="req-1",
         prompt="hello",
@@ -16,7 +19,7 @@ async def test_fake_model_is_deterministic_and_reports_cache_hits() -> None:
         timeout_ms=1000,
         enqueue_time_ms=1,
     )
-    model = FakeModel(KVCacheManager(max_entries=4))
+    model = FakeModelDouble(KVCacheManager(max_entries=4))
 
     first = await model.generate_batch([request])
     second = await model.generate_batch([request])

@@ -4,6 +4,15 @@ from typing import Any
 
 
 class KVCacheManager:
+    """
+    LRU cache, generic key->value store. Despite the name (kept for
+    backwards compatibility with the rest of the codebase), this is used
+    as an exact-match RESPONSE cache in RealModel, not a transformer
+    KV-tensor cache. True prefix/KV reuse across requests needs
+    paged-attention-style cache management (vLLM/TGI-style) and isn't
+    implemented here - see model_loader.py docstring.
+    """
+
     def __init__(self, max_entries: int = 32):
         self.max_entries = max_entries
         self.cache: OrderedDict[str, Any] = OrderedDict()
