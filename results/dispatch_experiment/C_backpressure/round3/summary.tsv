@@ -1,0 +1,6 @@
+scenario	users	run	requests	failures	fail_pct	p50_ms	p95_ms	p99_ms	avg_ms	avg_batch
+unique	2	1	60	0	0.0	1600	2100	3300	1649	1.00
+unique	5	1	126	0	0.0	1900	2400	4000	1968	2.40
+unique	10	1	202	0	0.0	2300	2700	4100	2355	4.62
+unique	15	1	298	0	0.0	2500	3800	4800	2602	7.44
+unique	20	1	322	0	0.0	3400	4100	5400	3227	7.86
